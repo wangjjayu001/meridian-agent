@@ -146,8 +146,10 @@ watch(() => auth.spaceId, () => auth.loadSpaces())
           <span class="tiny faint">{{ s.memberCount }} 人</span>
           <Check v-if="s.id === auth.spaceId" class="pop-check" />
         </div>
-        <div class="pop-divider" />
-        <div class="pop-item" @click="spaceOpen = false; createOpen = true"><Plus class="pop-ico" /> 新建空间</div>
+        <template v-if="!auth.user?.isVisitor">
+          <div class="pop-divider" />
+          <div class="pop-item" @click="spaceOpen = false; createOpen = true"><Plus class="pop-ico" /> 新建空间</div>
+        </template>
       </Popover>
 
       <nav class="nav">

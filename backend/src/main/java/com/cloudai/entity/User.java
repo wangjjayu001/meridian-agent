@@ -20,6 +20,7 @@ public class User {
     private String passwordHash;
     private String avatar;
     private Boolean isAdmin;
+    private Boolean isVisitor;
     private String status;
     private LocalDateTime lastLoginAt;
     private LocalDateTime createdAt;

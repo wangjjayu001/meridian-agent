@@ -34,6 +34,7 @@ public class DataSeeder implements ApplicationRunner {
         seedRole("admin", "管理员", "管理空间资源与成员", Perm.adminPerms());
         seedRole("member", "成员", "可创建和使用 Agent 等资源", Perm.memberPerms());
         seedRole("guest", "访客", "只读，可使用会话", Perm.guestPerms());
+        seedRole("visitor", "演示访客", "可管理访客空间内的演示数据", Perm.visitorPerms());
 
         Integer envs = jdbc.queryForObject("SELECT COUNT(*) FROM runtime_env WHERE is_system = 1", Integer.class);
         if (envs != null && envs == 0) {

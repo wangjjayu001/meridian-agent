@@ -57,6 +57,7 @@ public class SpaceController {
         for (SpaceMember m : ms) {
             Space s = spaceMapper.selectById(m.getSpaceId());
             if (s == null) continue;
+            if (UserContext.isVisitor() && !"visitor".equals(s.getType())) continue;
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", s.getId());
             row.put("name", s.getName());
@@ -79,6 +80,11 @@ public class SpaceController {
 
     @PostMapping("/spaces")
     public R<Space> create(@Valid @RequestBody SpaceReq req) {
+        if (UserContext.isVisitor()) throw BizException.forbidden();
+        boolean allowed = memberMapper.selectList(new LambdaQueryWrapper<SpaceMember>()
+                        .eq(SpaceMember::getUserId, UserContext.userId()))
+                .stream().anyMatch(m -> authInterceptor.loadPerms(m.getSpaceId(), m.getRoleCode()).contains(Perm.SPACE_CREATE));
+        if (!allowed) throw BizException.forbidden();
         return R.ok(spaceService.createSpace(UserContext.userId(), req.name, req.description, "team"));
     }
 

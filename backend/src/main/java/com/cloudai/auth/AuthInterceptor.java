@@ -7,6 +7,7 @@ import com.cloudai.entity.SpaceRole;
 import com.cloudai.entity.User;
 import com.cloudai.mapper.CoreMappers.SpaceMemberMapper;
 import com.cloudai.mapper.CoreMappers.SpaceRoleMapper;
+import com.cloudai.mapper.CoreMappers.SpaceMapper;
 import com.cloudai.mapper.CoreMappers.UserMapper;
 import com.cloudai.config.AppProperties;
 import jakarta.servlet.http.HttpServletRequest;
@@ -34,6 +35,7 @@ public class AuthInterceptor implements HandlerInterceptor {
     private final UserMapper userMapper;
     private final SpaceMemberMapper memberMapper;
     private final SpaceRoleMapper roleMapper;
+    private final SpaceMapper spaceMapper;
     private final AppProperties props;
 
     @Override
@@ -46,7 +48,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (path.startsWith("/api/internal/")) {
             if (!props.getInternalToken().equals(req.getHeader("X-Internal-Token"))) throw BizException.forbidden();
             String spaceId = req.getHeader("X-Space-Id");
-            UserContext.set(new UserContext.Ctx(0L, "system", "system", true, spaceId, "owner", Perm.ownerPerms()));
+            UserContext.set(new UserContext.Ctx(0L, "system", "system", true, spaceId, "owner", Perm.ownerPerms(), false));
             return true;
         }
 
@@ -59,7 +61,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (user == null || !"active".equals(user.getStatus())) throw new BizException(401, "账号不存在或已停用");
 
         UserContext.Ctx ctx = new UserContext.Ctx(user.getId(), user.getUsername(), user.getDisplayName(),
-                Boolean.TRUE.equals(user.getIsAdmin()), null, null, Set.of());
+                Boolean.TRUE.equals(user.getIsAdmin()), null, null, Set.of(), Boolean.TRUE.equals(user.getIsVisitor()));
 
         String spaceId = req.getHeader("X-Space-Id");
         if (spaceId == null || spaceId.isBlank()) spaceId = req.getParameter("spaceId");
@@ -67,6 +69,12 @@ public class AuthInterceptor implements HandlerInterceptor {
         boolean spaceless = path.startsWith("/api/auth/") || path.equals("/api/spaces") || path.startsWith("/api/share/");
         if (spaceless) spaceId = null;
         if (spaceId != null && !spaceId.isBlank()) {
+            if (ctx.isVisitor()) {
+                var selectedSpace = spaceMapper.selectById(spaceId);
+                if (selectedSpace == null || !"visitor".equals(selectedSpace.getType())) {
+                    throw new BizException(403, "访客账号仅能访问访客空间");
+                }
+            }
             SpaceMember m = memberMapper.selectOne(new LambdaQueryWrapper<SpaceMember>()
                     .eq(SpaceMember::getSpaceId, spaceId).eq(SpaceMember::getUserId, userId));
             if (m == null) throw new BizException(403, "你不是该空间成员");

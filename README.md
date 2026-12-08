@@ -53,6 +53,8 @@ docker compose --env-file deploy/.env -f deploy/compose.yml up -d --build --wait
 
 打开 **http://127.0.0.1:5573**，注册首个管理员账号，然后在「空间配置 → 模型管理」接入自己的模型。发布包没有内置账号、模型密钥或业务数据；初始化脚本生成随机配置，已有文件不会覆盖。
 
+登录页提供「以访客身份体验」。平台会自动初始化独立的访客空间，访客仅能访问该空间，不能创建或切换到其他空间。其他空间通过平台数据访问层新建的业务记录会复制到访客空间，并分配独立记录 ID；后续修改互不影响。文件、Skills 版本和记忆库文档会复制到访客目录。更新和删除操作不会反向同步。
+
 ```bash
 # 查看服务状态
 docker compose --env-file deploy/.env -f deploy/compose.yml ps

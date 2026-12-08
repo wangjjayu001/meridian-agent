@@ -33,6 +33,19 @@ async function submit() {
   }
 }
 
+async function enterAsVisitor() {
+  error.value = ''
+  loading.value = true
+  try {
+    await auth.visitorLogin()
+    router.replace((route.query.redirect as string) || '/')
+  } catch (e: any) {
+    error.value = e.message
+  } finally {
+    loading.value = false
+  }
+}
+
 const features = [
   { icon: Bot, title: '构建 Agent', desc: '配置模型、提示词、工具与 Skills，保存可复用版本' },
   { icon: Boxes, title: '运行任务', desc: '通过会话、定时任务或消息通道触发执行' },
@@ -89,6 +102,7 @@ const features = [
 
         <div v-if="error" class="notice notice-danger" style="margin-bottom: 12px">{{ error }}</div>
         <button class="btn btn-primary btn-lg btn-block" :disabled="loading" type="submit">{{ loading ? '请稍候…' : isRegister ? '注册并进入' : '登录' }}</button>
+        <button v-if="!isRegister" class="btn btn-lg btn-block visitor-login" :disabled="loading" type="button" @click="enterAsVisitor">以访客身份体验</button>
         <div class="switch">
           <template v-if="isRegister">已有账号？<RouterLink to="/login">去登录</RouterLink></template>
           <template v-else>还没有账号？<RouterLink to="/register">注册</RouterLink></template>
@@ -121,5 +135,7 @@ const features = [
 .auth-card { width: 420px; max-width: 100%; }
 .auth-card h2 { font-size: 24px; font-weight: 700; }
 .switch { text-align: center; margin-top: 16px; color: var(--text-3); font-size: 13px; }
+.visitor-login { margin-top: 10px; background: transparent; border: 1px solid var(--border); color: var(--text); }
+.visitor-login:hover { background: var(--bg-soft); }
 @media (max-width: 900px) { .auth-hero { display: none; } }
 </style>

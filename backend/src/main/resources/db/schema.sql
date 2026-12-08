@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS sys_user (
   password_hash VARCHAR(128) NOT NULL,
   avatar        VARCHAR(512) NULL,
   is_admin      TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '平台系统管理员',
+  is_visitor    TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '受限访客演示账号',
   status        VARCHAR(16)  NOT NULL DEFAULT 'active',
   last_login_at DATETIME(3)  NULL,
   created_at    DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -25,6 +26,15 @@ CREATE TABLE IF NOT EXISTS space (
   created_at         DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at         DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
 ) COMMENT '空间表';
+
+CREATE TABLE IF NOT EXISTS visitor_mirror_map (
+  source_space_id VARCHAR(36) NOT NULL,
+  source_table VARCHAR(64) NOT NULL,
+  source_record_id VARCHAR(128) NOT NULL,
+  visitor_record_id VARCHAR(128) NOT NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (source_space_id, source_table, source_record_id)
+) COMMENT '访客空间数据副本映射';
 
 CREATE TABLE IF NOT EXISTS space_role (
   id          BIGINT PRIMARY KEY AUTO_INCREMENT,

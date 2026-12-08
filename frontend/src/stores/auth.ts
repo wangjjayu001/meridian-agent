@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { http, session } from '@/api/http'
 
-export interface User { id: number; username: string; email: string; displayName: string; avatar?: string; isAdmin?: boolean }
+export interface User { id: number; username: string; email: string; displayName: string; avatar?: string; isAdmin?: boolean; isVisitor?: boolean }
 export interface SpaceBrief { id: string; name: string; description?: string; type: string; roleCode: string; memberCount: number }
 
 export const useAuth = defineStore('auth', {
@@ -22,6 +22,12 @@ export const useAuth = defineStore('auth', {
     can(perm: string) { return this.perms.includes(perm) },
     async login(account: string, password: string) {
       const r = await http.post<{ token: string; user: User }>('/auth/login', { account, password })
+      session.token = r.token
+      this.user = r.user
+      await this.bootstrap()
+    },
+    async visitorLogin() {
+      const r = await http.post<{ token: string; user: User }>('/auth/visitor')
       session.token = r.token
       this.user = r.user
       await this.bootstrap()

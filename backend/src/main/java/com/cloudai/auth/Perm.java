@@ -31,6 +31,7 @@ public final class Perm {
     public static final String SANDBOX_VIEW = "sandbox:view";
     public static final String SANDBOX_EDIT = "sandbox:edit";
     public static final String SPACE_EDIT = "space:edit";
+    public static final String SPACE_CREATE = "space:create";
     public static final String SPACE_DELETE = "space:delete";
     public static final String MEMBER_MANAGE = "member:manage";
     public static final String MODEL_MANAGE = "model:manage";
@@ -60,6 +61,7 @@ public final class Perm {
         ALL.put(SANDBOX_VIEW, "查看沙箱与运行环境");
         ALL.put(SANDBOX_EDIT, "管理沙箱与运行环境");
         ALL.put(SPACE_EDIT, "修改空间基础信息");
+        ALL.put(SPACE_CREATE, "创建空间");
         ALL.put(SPACE_DELETE, "删除空间");
         ALL.put(MEMBER_MANAGE, "成员与角色管理");
         ALL.put(MODEL_MANAGE, "模型管理");
@@ -78,9 +80,20 @@ public final class Perm {
         return s;
     }
 
+    /** Public visitor workspace can manage its own demo data, never spaces or membership. */
+    public static Set<String> visitorPerms() {
+        var s = new java.util.HashSet<>(ALL.keySet());
+        s.remove(SPACE_EDIT);
+        s.remove(SPACE_CREATE);
+        s.remove(SPACE_DELETE);
+        s.remove(MEMBER_MANAGE);
+        return s;
+    }
+
     public static Set<String> memberPerms() {
         var s = new java.util.HashSet<>(VIEW_ALL);
-        s.addAll(List.of(AGENT_EDIT, SESSION_USE, TEAM_EDIT, SCHEDULE_EDIT, FILE_EDIT, MEMORY_EDIT, EVAL_EDIT, EVAL_ANNOTATE, PLUGIN_EDIT, SANDBOX_EDIT));
+        s.addAll(List.of(AGENT_EDIT, SESSION_USE, TEAM_EDIT, SCHEDULE_EDIT, FILE_EDIT, MEMORY_EDIT, EVAL_EDIT,
+                EVAL_ANNOTATE, PLUGIN_EDIT, SANDBOX_EDIT, SPACE_CREATE));
         return s;
     }
 

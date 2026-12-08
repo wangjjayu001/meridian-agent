@@ -8,6 +8,7 @@ import com.cloudai.common.R;
 import com.cloudai.entity.User;
 import com.cloudai.mapper.CoreMappers.UserMapper;
 import com.cloudai.service.SpaceService;
+import com.cloudai.service.VisitorService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -29,6 +30,7 @@ public class AuthController {
     private final UserMapper userMapper;
     private final TokenService tokenService;
     private final SpaceService spaceService;
+    private final VisitorService visitorService;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     @Data
@@ -53,7 +55,7 @@ public class AuthController {
     public R<Map<String, Object>> register(@Valid @RequestBody RegisterReq req) {
         BizException.check(userMapper.selectCount(new LambdaQueryWrapper<User>().eq(User::getUsername, req.username)) == 0, "用户名已被注册");
         BizException.check(userMapper.selectCount(new LambdaQueryWrapper<User>().eq(User::getEmail, req.email)) == 0, "邮箱已被注册");
-        boolean first = userMapper.selectCount(null) == 0;
+        boolean first = userMapper.selectCount(new LambdaQueryWrapper<User>().ne(User::getIsVisitor, true)) == 0;
         User u = new User();
         u.setUsername(req.username);
         u.setEmail(req.email.toLowerCase());
@@ -64,6 +66,7 @@ public class AuthController {
         userMapper.insert(u);
         // 每个用户注册后拥有一个个人空间
         spaceService.createSpace(u.getId(), req.displayName + " 的空间", "个人空间", "personal");
+        if (first) visitorService.ensureAdministratorAccess(u.getId());
         return R.ok(Map.of("token", tokenService.issue(u.getId()), "user", u));
     }
 
@@ -76,6 +79,11 @@ public class AuthController {
         u.setLastLoginAt(LocalDateTime.now());
         userMapper.updateById(u);
         return R.ok(Map.of("token", tokenService.issue(u.getId()), "user", u));
+    }
+
+    @PostMapping("/visitor")
+    public R<Map<String, Object>> visitorLogin() {
+        return R.ok(visitorService.login());
     }
 
     @GetMapping("/me")

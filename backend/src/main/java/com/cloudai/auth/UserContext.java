@@ -24,6 +24,7 @@ public final class UserContext {
         private String spaceId;
         private String roleCode;
         private Set<String> perms;
+        private boolean visitor;
     }
 
     public static void set(Ctx c) {
@@ -59,6 +60,11 @@ public final class UserContext {
     public static boolean has(String perm) {
         Ctx c = HOLDER.get();
         return c != null && c.getPerms() != null && c.getPerms().contains(perm);
+    }
+
+    public static boolean isVisitor() {
+        Ctx c = HOLDER.get();
+        return c != null && c.isVisitor();
     }
 
     public static void require(String perm) {
