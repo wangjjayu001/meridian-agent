@@ -200,11 +200,11 @@ async def embed_delete(body: dict):
 @app.post("/embed/search", dependencies=[Depends(auth)])
 async def embed_search(body: dict):
     try:
-        res = await asyncio.to_thread(knowledge.search, body.get("space_id") or "", body.get("store_ids") or [],
-                                      body.get("query") or "", int(body.get("top_k") or 8))
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"向量检索失败：{e}")
-    return {"model": config.EMBEDDING_MODEL, "dim": config.EMBEDDING_DIM, "results": res}
+        from .recall import retrieve
+        res = await asyncio.to_thread(retrieve, body)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"model": config.EMBEDDING_MODEL, "dim": config.EMBEDDING_DIM, **res}
 
 
 @app.post("/docs/convert", dependencies=[Depends(auth)])

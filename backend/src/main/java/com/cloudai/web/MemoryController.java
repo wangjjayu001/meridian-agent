@@ -51,6 +51,7 @@ public class MemoryController {
         w.orderByDesc(MemoryStore::getCreatedAt);
         List<Map<String, Object>> rows = new ArrayList<>();
         for (MemoryStore s : storeMapper.selectList(w)) {
+            if (!MemoryService.visible(s, UserContext.userId())) continue;
             Map<String, Object> m = row(s);
             Map<String, Object> st = jdbc.queryForMap("SELECT COUNT(*) docs, COALESCE(SUM(chunk_count),0) chunks, SUM(index_status='failed') failed FROM memory_doc WHERE store_id = ?", s.getId());
             m.putAll(Map.of("docCount", st.get("docs"), "chunkCount", st.get("chunks"), "failedCount", st.get("failed") == null ? 0 : st.get("failed")));
@@ -79,7 +80,7 @@ public class MemoryController {
     @GetMapping("/api/memory-stores/options")
     public R<List<Map<String, Object>>> options() {
         return R.ok(storeMapper.selectList(new LambdaQueryWrapper<MemoryStore>().eq(MemoryStore::getSpaceId, UserContext.spaceId())
-                .eq(MemoryStore::getStatus, "active").orderByDesc(MemoryStore::getCreatedAt)).stream().map(this::row).toList());
+                .eq(MemoryStore::getStatus, "active").orderByDesc(MemoryStore::getCreatedAt)).stream().filter(s -> MemoryService.visible(s, UserContext.userId())).map(this::row).toList());
     }
 
     @GetMapping("/api/memory-stores/{id}")
@@ -273,6 +274,9 @@ public class MemoryController {
         private String query;
         private List<String> storeIds;
         private Integer topK;
+        private String asOf;
+        private String knownAt;
+        private List<String> excluded;
     }
 
     @PostMapping("/api/vector/search")
@@ -282,12 +286,16 @@ public class MemoryController {
         BizException.check(req.query != null && !req.query.isBlank(), "请输入查询内容");
         Map<String, MemoryStore> stores = new HashMap<>();
         for (MemoryStore s : storeMapper.selectList(new LambdaQueryWrapper<MemoryStore>().eq(MemoryStore::getSpaceId, sid).eq(MemoryStore::getStatus, "active"))) {
-            stores.put(s.getId(), s);
+            if (MemoryService.visible(s, UserContext.userId())) stores.put(s.getId(), s);
         }
         List<String> ids = req.storeIds == null || req.storeIds.isEmpty() ? new ArrayList<>(stores.keySet())
                 : req.storeIds.stream().filter(stores::containsKey).toList();
         BizException.check(!ids.isEmpty(), "当前空间没有可检索的记忆库");
         ObjectNode body = Json.obj().put("space_id", sid).put("query", req.query).put("top_k", req.topK == null ? 8 : Math.min(50, req.topK));
+        body.set("documents", Json.M.valueToTree(memoryService.readableDocuments(sid, UserContext.userId(), ids)));
+        body.put("as_of", req.asOf);
+        body.put("known_at", req.knownAt);
+        body.set("excluded", Json.M.valueToTree(req.excluded));
         ArrayNode arr = body.putArray("store_ids");
         ids.forEach(arr::add);
         long t0 = System.currentTimeMillis();
@@ -303,9 +311,12 @@ public class MemoryController {
             m.put("chunkIndex", h.path("chunk_index").asInt());
             m.put("text", h.path("text").asText());
             m.put("score", h.path("score").asDouble());
+            m.put("evidence", h.path("evidence").asText(""));
+            m.put("reason", h.path("reason").asText(""));
+            m.put("revision", h.path("revision").asText(""));
             results.add(m);
         }
-        return R.ok(Map.of("results", results, "model", r.path("model").asText(), "dim", r.path("dim").asInt(), "tookMs", System.currentTimeMillis() - t0));
+        return R.ok(Map.of("trace", r.path("trace"), "results", results, "model", r.path("model").asText(), "dim", r.path("dim").asInt(), "tookMs", System.currentTimeMillis() - t0));
     }
 
     @GetMapping("/api/vector/status")
@@ -328,6 +339,14 @@ public class MemoryController {
     }
 
     // ================================================================ 执行器回调
+
+    public record ScopeRequest(Long principal, List<String> storeIds) {}
+
+    @PostMapping("/api/internal/memory/scope")
+    public R<List<Map<String, Object>>> scope(@RequestHeader("X-Space-Id") String sid,
+                                             @RequestBody ScopeRequest req) {
+        return R.ok(memoryService.readableDocuments(sid, req.principal(), req.storeIds()));
+    }
 
     /** Agent 通过 memory_write 写入文档后，执行器通知后端同步记录并重建索引 */
     @PostMapping("/api/internal/memory/{storeId}/changed")

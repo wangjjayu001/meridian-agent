@@ -140,7 +140,7 @@ public class RunService {
 
             // 构造执行器 payload（模型/工具/Skills/记忆/SubAgents/环境变量），失败直接报错给用户
             JsonNode cfg = resolver.config(agent, s.getAgentVersion());
-            ObjectNode payload = resolver.resolve(agent, cfg, s.getModelRef(), 0);
+            ObjectNode payload = resolver.resolve(agent, cfg, s.getModelRef(), 0, userId);
             ArrayNode history = buildHistory(s.getId());
 
             SessionEvent input = newEvent(s.getId(), null, "input", null);
@@ -246,7 +246,7 @@ public class RunService {
                         usage[4] = ev.path("input_tokens").asLong();
                         counters[0]++;
                     }
-                    case "thinking", "agent", "error" -> {
+                    case "thinking", "agent", "memory", "error" -> {
                         SessionEvent e = newEvent(sessionId, runId, type, ev.path("name").asText(null));
                         e.setContent(ev.path("content").asText());
                         e.setDurationMs(ev.path("duration_ms").asLong());

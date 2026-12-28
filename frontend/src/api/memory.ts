@@ -21,6 +21,11 @@ export const memoryApi = {
   },
   reindex: (id: string) => http.post(`/memory-stores/${id}/reindex`),
   keywords: (id: string) => http.get<{ content: string }>(`/memory-stores/${id}/keywords`),
-  search: (query: string, storeIds: string[], topK: number) => http.post<{ results: any[]; model: string; dim: number; tookMs: number }>('/vector/search', { query, storeIds, topK }),
+  search: (query: string, storeIds: string[], topK: number, replay: {
+    asOf?: string; knownAt?: string; excluded?: string[]
+  } = {}) => http.post<{
+    results: any[]; model: string; dim: number; tookMs: number
+    trace?: { mode: string; eligible: number; reason: string }
+  }>('/vector/search', { query, storeIds, topK, ...replay }),
   status: () => http.get<any>('/vector/status', undefined, { silent: true }),
 }

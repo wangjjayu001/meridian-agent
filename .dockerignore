@@ -9,3 +9,6 @@
 data
 deploy/volumes
 deploy/.env
+deploy/.local-access.json
+verification
+**/provider.token

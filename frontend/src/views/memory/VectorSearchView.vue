@@ -17,6 +17,16 @@ const results = ref<any[] | null>(null)
 const took = ref(0)
 const loading = ref(false)
 const error = ref('')
+const asOf = ref('')
+const knownAt = ref('')
+const excluded = ref<string[]>([])
+const trace = ref<{ mode: string; eligible: number; reason: string }>()
+const iso = (date: string) => date ? new Date(date).toISOString() : undefined
+
+function omit(id?: string) {
+  excluded.value = id ? [...new Set([...excluded.value, id])] : []
+  run()
+}
 
 onMounted(async () => {
   const [s, st] = await Promise.all([http.get<any[]>('/memory-stores/options').catch(() => []), memoryApi.status().catch(() => null)])
@@ -26,11 +36,14 @@ onMounted(async () => {
 const scopeOptions = computed(() => [{ label: '全部记忆库', value: '' }, ...stores.value.map((s) => ({ label: s.name, value: s.id, sub: s.description || '' }))])
 
 async function run() {
-  if (!q.value.trim()) return
+  if (!q.value.trim() || loading.value) return
   loading.value = true
   error.value = ''
   try {
-    const r = await memoryApi.search(q.value.trim(), scope.value ? [scope.value] : [], topK.value)
+    const r = await memoryApi.search(q.value.trim(), scope.value ? [scope.value] : [], topK.value, {
+      asOf: iso(asOf.value), knownAt: iso(knownAt.value), excluded: excluded.value
+    })
+    trace.value = r.trace
     results.value = r.results
     took.value = r.tookMs
   } catch (e: any) {
@@ -60,7 +73,7 @@ const fileName = (p: string) => p.split('/').pop()
       <div>
         <div class="eyebrow">VECTOR RETRIEVAL</div>
         <h1 class="page-title" style="font-size: 26px">向量库查询</h1>
-        <div class="page-sub">检索当前空间的文档片段，检查内容是否能被召回，并核对来源与相似度。</div>
+        <div class="page-sub">检索当前空间的可用证据。可按时间回放，或临时移除证据后重新检索，原文保持不变。</div>
       </div>
       <span class="pill" :class="{ bad: status && !status.ok }">
         <span class="status-dot" :style="{ background: status?.ok ? 'var(--green)' : 'var(--red)' }" />
@@ -79,12 +92,23 @@ const fileName = (p: string) => p.split('/').pop()
         <div class="spacer" />
         <button class="btn btn-primary btn-lg" :disabled="loading || !q.trim()" @click="run"><Loader2 v-if="loading" class="spin" /><Search v-else /> 开始查询</button>
       </div>
+      <details style="margin-top: 14px">
+        <summary>按时间回放（本地时区，仅适用于已登记时间的知识库）</summary>
+        <div class="q-row">
+          <label>业务发生时间 <input v-model="asOf" type="datetime-local" step="1" /></label>
+          <label>当时系统已知 <input v-model="knownAt" type="datetime-local" step="1" /></label>
+          <button class="btn" @click="asOf = ''; knownAt = ''; omit()">恢复当前</button>
+        </div>
+      </details>
+      <div v-if="excluded.length" class="q-row">模拟移除 {{ excluded.join('、') }}
+        <button class="btn" :disabled="loading" @click="omit()">恢复全部证据</button>
+      </div>
     </section>
     <div class="meta-row">
       <span><Database /> milvus-standalone · {{ status?.milvus || '127.0.0.1:19540' }}</span>
       <span><Sparkles /> BGE 语义模型 · {{ status?.dim || 512 }}d</span>
-      <span><Network /> cosine · HNSW</span>
-      <span>链路：记忆库 → embedding → Milvus</span>
+      <span><Network /> {{ trace?.mode === 'lexical' ? '已降级为关键词检索' : '精确匹配 · 中文关键词 · 语义检索' }}</span>
+      <span v-if="trace">可用文档 {{ trace.eligible }} 篇</span>
     </div>
 
     <section class="card res">
@@ -98,15 +122,16 @@ const fileName = (p: string) => p.split('/').pop()
         <div style="flex: 1; min-width: 0">
           <div class="row" style="justify-content: space-between">
             <span class="bold row" style="gap: 6px"><FileText style="width: 14px; color: var(--text-3)" />{{ fileName(r.path) }}</span>
-            <span class="score">{{ Math.round(r.score * 100) }}% 相似度</span>
+            <span class="score">{{ r.reason || '语义' }} · {{ r.score.toFixed(4) }}</span>
           </div>
           <div class="hit-text" v-html="highlight(r.text)" />
           <div class="row tiny muted" style="gap: 10px; margin-top: 6px">
-            <span class="tag">{{ r.storeName }}</span><span class="mono">{{ r.path }}</span><span>#{{ r.chunkIndex }}</span>
+            <span class="tag">{{ r.storeName }}</span><span class="mono">{{ r.path }}</span><span>#{{ r.chunkIndex }} · {{ r.revision }}</span>
+            <button v-if="r.evidence" class="btn" :disabled="loading" @click.stop="omit(r.evidence)">移除此证据再查</button>
           </div>
         </div>
       </div>
-      <Empty v-if="results && !results.length && !error" title="没有召回结果" desc="换个问法，或确认文档已完成向量化（记忆库中文档旁的绿色圆点）" />
+      <Empty v-if="results && !results.length && !error" title="没有召回结果" :desc="trace?.reason || '请检查范围和时间'" />
       <Empty v-if="!results" :icon="Search" title="输入问题开始检索" desc="语义检索不要求关键词完全匹配" />
     </section>
   </div>
@@ -122,7 +147,7 @@ const fileName = (p: string) => p.split('/').pop()
 .q-input:focus-within { border-color: var(--primary); box-shadow: var(--ring); }
 .q-ico { width: 18px; height: 18px; color: var(--primary); }
 .q-input input { flex: 1; border: none; outline: none; background: transparent; font-size: 15px; }
-.q-row { display: flex; align-items: flex-end; gap: 14px; margin-top: 14px; }
+.q-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; margin-top: 14px; }
 .meta-row { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: var(--text-3); margin: 14px 4px 18px; }
 .meta-row span { display: inline-flex; align-items: center; gap: 5px; }
 .meta-row svg { width: 13px; height: 13px; color: var(--primary); }

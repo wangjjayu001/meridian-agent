@@ -12,6 +12,8 @@
 """
 from __future__ import annotations
 
+from . import config
+
 import asyncio
 import json
 import random
@@ -258,7 +260,11 @@ async def chat_once(spec: dict, messages: list[dict], tools: list[dict] | None =
         raise LLMError(f"不支持的 API 类型: {spec.get('api_type')}", retryable=False)
     t0 = time.time()
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=15)) as client:
+        transport = None
+        if spec.get("base_url") == "http://meridian-cli.local/v1":
+            # Fixed local Unix socket, no user-provided paths or TCP fallback.
+            transport = httpx.AsyncHTTPTransport(uds=str(config.DATA_DIR / "providers" / "codex.sock"))
+        async with httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(timeout, connect=15)) as client:
             res = await impl(client, spec, messages, tools or [], max_tokens, temperature)
     except httpx.TimeoutException:
         raise LLMError("模型接口超时")

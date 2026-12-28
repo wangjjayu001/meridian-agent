@@ -44,17 +44,19 @@ public class AgentResolver {
         if (version == null) return a.getConfig() == null ? Json.obj() : a.getConfig();
         AgentVersion v = versionMapper.selectOne(new LambdaQueryWrapper<AgentVersion>()
                 .eq(AgentVersion::getAgentId, a.getId()).eq(AgentVersion::getVersion, version));
-        return v == null ? a.getConfig() : v.getConfig();
+        if (v == null) throw BizException.notFound("指定 Agent 版本");
+        return v.getConfig();
     }
 
     /**
      * @param modelOverride 会话里临时选择的模型，可为 null
      */
-    public ObjectNode resolve(Agent agent, JsonNode cfg, String modelOverride, int depth) {
+    public ObjectNode resolve(Agent agent, JsonNode cfg, String modelOverride, int depth, Long principal) {
         String spaceId = agent.getSpaceId();
         ObjectNode p = Json.obj();
         p.set("agent", Json.obj().put("id", agent.getId()).put("name", agent.getName())
                 .put("identifier", agent.getIdentifier()).put("description", Objects.toString(agent.getDescription(), "")));
+        p.put("user_id", principal);
         p.put("system_prompt", cfg.path("prompt").asText(""));
 
         // 模型：会话覆盖 > 主模型 > 空间默认；备用模型做容灾
@@ -146,7 +148,8 @@ public class AgentResolver {
         ArrayNode stores = Json.arr();
         for (JsonNode ref : cfg.path("memoryStores")) {
             MemoryStore ms = storeMapper.selectById(ref.path("storeId").asText());
-            if (ms == null || !spaceId.equals(ms.getSpaceId()) || !"active".equals(ms.getStatus())) continue;
+            if (ms == null || !spaceId.equals(ms.getSpaceId()) || !"active".equals(ms.getStatus())
+                    || !MemoryService.visible(ms, principal)) continue;
             stores.add(Json.obj().put("id", ms.getId()).put("name", ms.getName())
                     .put("description", Objects.toString(ms.getDescription(), ""))
                     .put("access", ref.path("access").asText("rw"))
@@ -163,7 +166,7 @@ public class AgentResolver {
                 Agent sa = agentMapper.selectById(ref.path("agentId").asText());
                 if (sa == null || !spaceId.equals(sa.getSpaceId()) || sa.getId().equals(agent.getId())) continue;
                 try {
-                    ObjectNode sp = resolve(sa, config(sa, null), null, depth + 1);
+                    ObjectNode sp = resolve(sa, config(sa, null), null, depth + 1, principal);
                     subs.add(Json.obj().put("id", sa.getId()).put("name", sa.getName())
                             .put("identifier", sa.getIdentifier())
                             .put("description", Objects.toString(sa.getDescription(), ref.path("description").asText("")))

@@ -187,9 +187,10 @@ def _index_doc(space_id: str, store_id: str, doc_id: int, path: str, text: str, 
     chunks = chunk_text(text, path)
     keywords = extract_keywords(text)
     client = get_milvus()
+    vecs = embed(chunks) if chunks else []
+    # Keep the previous vectors available if embedding fails.
     client.delete(config.MILVUS_COLLECTION, filter=f'store_id == "{_esc(store_id)}" and doc_id == {int(doc_id)}')
     if chunks:
-        vecs = embed(chunks)
         rows = [{"id": f"{store_id[:24]}:{doc_id}:{i}", "space_id": space_id, "store_id": store_id, "doc_id": int(doc_id),
                  "path": path[:1000], "chunk_index": i, "text": c, "vector": v} for i, (c, v) in enumerate(zip(chunks, vecs))]
         client.insert(config.MILVUS_COLLECTION, rows)
@@ -214,7 +215,9 @@ def _delete_docs(store_id: str, doc_id: int | None = None, path: str | None = No
     return {"deleted": (res or {}).get("delete_count", 0) if isinstance(res, dict) else 0}
 
 
-def search(space_id: str, store_ids: list[str], query: str, top_k: int = 8) -> list[dict]:
+def dense_search(space_id: str, store_ids: list[str], query: str, top_k: int = 8) -> list[dict]:
+    if not space_id or not store_ids or not query.strip():
+        return []
     client = get_milvus()
     vec = embed([query], is_query=True)[0]
     flt = f'space_id == "{_esc(space_id)}"'
@@ -238,27 +241,3 @@ def _strip_ctx(t: str) -> str:
 
 def _esc(s: str) -> str:
     return str(s).replace("\\", "\\\\").replace('"', '\\"')
-
-
-def grep_search(dirs: list[tuple[str, str]], query: str, top_k: int = 8) -> list[dict]:
-    """向量服务不可用时的关键词兜底：在记忆库目录中按词频检索"""
-    terms = [t for t in re.split(r"\s+", query.strip()) if t] or [query]
-    hits = []
-    for store_id, d in dirs:
-        base = Path(d)
-        if not base.exists():
-            continue
-        for f in base.rglob("*"):
-            if not f.is_file() or "_index" in f.parts or f.suffix.lower() not in (".md", ".txt", ".csv", ".json", ".yaml", ".yml"):
-                continue
-            try:
-                text = f.read_text("utf-8", errors="ignore")
-            except Exception:
-                continue
-            score = sum(text.count(t) for t in terms)
-            if score:
-                pos = max(0, min((text.find(t) for t in terms if t in text), default=0) - 120)
-                hits.append({"store_id": store_id, "path": "/" + str(f.relative_to(base)), "text": text[pos:pos + 600],
-                             "score": score})
-    hits.sort(key=lambda x: -x["score"])
-    return hits[:top_k]

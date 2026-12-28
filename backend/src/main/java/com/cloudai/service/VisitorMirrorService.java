@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.sql.PreparedStatement;
@@ -34,7 +35,11 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class VisitorMirrorService {
-    private static final Set<String> SKIPPED_TABLES = Set.of("space", "space_member", "space_role");
+    // A demo must never inherit a member's access to an actual inference or tool provider.
+    private static final Set<String> SKIPPED_TABLES = Set.of("space", "space_member", "space_role",
+            "model_provider", "model_def", "credential");
+    @Value("${CLOUDAI_PRIVATE_SPACE_IDS:}")
+    private String privateSpaceIds;
     private static final Set<String> VISITOR_OWNED_COLUMNS = Set.of(
             "owner_id", "created_by", "creator_id", "uploader_id", "author_id", "user_id");
 
@@ -59,6 +64,9 @@ public class VisitorMirrorService {
         String sourceSpaceId = string(source.get("space_id"));
         if (sourceSpaceId == null) sourceSpaceId = inferSourceSpace(table, source);
         if (sourceSpaceId == null) return;
+        for (String id : privateSpaceIds.split(",")) {
+            if (id.trim().equals(sourceSpaceId)) return;
+        }
 
         String visitorSpaceId = jdbc.queryForObject("SELECT id FROM space WHERE type = 'visitor' LIMIT 1", String.class);
         if (visitorSpaceId == null || visitorSpaceId.equals(sourceSpaceId)) return;

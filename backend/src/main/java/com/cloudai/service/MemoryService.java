@@ -1,6 +1,7 @@
 package com.cloudai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.cloudai.auth.UserContext;
 import com.cloudai.common.BizException;
 import com.cloudai.common.Json;
 import com.cloudai.entity.OpsEntities.MemoryDoc;
@@ -218,9 +219,30 @@ public class MemoryService {
         }
     }
 
+    public static boolean visible(MemoryStore store, Long principal) {
+        return !"user".equals(store.getIsolation()) ||
+                (principal != null && principal.equals(store.getCreatedBy()));
+    }
+
+    public List<Map<String, Object>> readableDocuments(String spaceId, Long principal, List<String> requested) {
+        if (requested == null || requested.isEmpty()) return List.of();
+        var stores = storeMapper.selectList(new LambdaQueryWrapper<MemoryStore>()
+                .eq(MemoryStore::getSpaceId, spaceId).eq(MemoryStore::getStatus, "active")
+                .in(MemoryStore::getId, requested)).stream().filter(s -> visible(s, principal))
+                .map(MemoryStore::getId).toList();
+        if (stores.isEmpty()) return List.of();
+        List<Map<String, Object>> entries = new ArrayList<>();
+        for (MemoryDoc d : docMapper.selectList(new LambdaQueryWrapper<MemoryDoc>()
+                .in(MemoryDoc::getStoreId, stores).eq(MemoryDoc::getHidden, false)
+                .ne(MemoryDoc::getIndexStatus, "skipped").orderByAsc(MemoryDoc::getId))) {
+            entries.add(Map.of("store_id", d.getStoreId(), "path", d.getPath(), "doc_id", d.getId()));
+        }
+        return entries;
+    }
+
     public MemoryStore loadStore(String spaceId, String id) {
         MemoryStore s = storeMapper.selectById(id);
-        if (s == null || !s.getSpaceId().equals(spaceId)) throw BizException.notFound("记忆库");
+        if (s == null || !s.getSpaceId().equals(spaceId) || !visible(s, UserContext.userId())) throw BizException.notFound("记忆库");
         return s;
     }
 }

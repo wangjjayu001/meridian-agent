@@ -4,7 +4,7 @@
 
 Meridian 是一个可自部署的 AI 工作流与智能体平台，将模型、提示词、工具、Skills、文档、会话和质量反馈放在同一个工作空间中。适用于知识问答、数据分析、文档报告和周期任务等通用场景。
 
-[使用指南](docs/USER_GUIDE.md) · [部署文档](docs/DEPLOYMENT.md) · [Skills 指南](docs/SKILLS.md) · [问题反馈](https://github.com/wangjjayu001/meridian-agent/issues)
+[使用指南](docs/USER_GUIDE.md) · [记忆回放与电商治理](docs/MEMORY_GOVERNANCE.md) · [部署文档](docs/DEPLOYMENT.md) · [Skills 指南](docs/SKILLS.md) · [问题反馈](https://github.com/wangjjayu001/meridian-agent/issues)
 
 ## 平台如何使用
 
