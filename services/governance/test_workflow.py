@@ -3,7 +3,7 @@
 import unittest
 from types import SimpleNamespace
 
-from queries import concepts, filters, grouped, plan
+from queries import concepts, delivery_reviews, filters, grouped, plan
 from workflow import compare, diagnose, select_ticket, validate
 
 
@@ -89,6 +89,10 @@ class WorkflowTest(unittest.TestCase):
             result = grouped(db, role, text)
             self.assertEqual(result["range_" + domain], ["2025-02", "2026-01"])
             self.assertFalse(result["range_br" if domain == "cn" else "range_cn"])
+
+    def test_review_comparison_rejects_ambiguous_slice(self):
+        for q in ("Olist 2020-01", "Olist SP 2020-01 同比", "Olist SP 2020-01 1分", "Olist SP RJ 2020-01"):
+            self.assertRaises(ValueError, delivery_reviews, None, q)
 
     def test_granularity(self):
         records = [

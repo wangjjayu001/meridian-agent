@@ -238,6 +238,47 @@ def claim(db, number, q):
     )
 
 
+def delivery_reviews(db, q):
+    """Compare disjoint review cohorts. Missing dates are neither late nor on time."""
+    months = re.findall(r"(20\d{2})[-年/](\d{1,2})(?:月)?", q)
+    states = re.findall(r"(?<![a-zA-Z])([A-Z]{2})(?![a-zA-Z])", q)
+    if (
+        len(months) != 1
+        or len(states) != 1
+        or not 1 <= int(months[0][1]) <= 12
+        or re.search(
+            r"退款|售后|淘宝|实时|今天|人民币|国内|20\d\d[-年/]\d+[-月/]\d|环比|同比|仿真|店铺|SKU|渠道",
+            q,
+            re.I,
+        )
+    ):
+        raise ValueError("评价对照需要 Olist、单个两位大写州代码和一个下单月份")
+    if re.search(r"(?:[013-9]|[零一三四五六七八九])\s*[分星]|低于\s*2|小于\s*2|[<>]\s*2", q):
+        raise ValueError("该对照仅支持订单平均评分不超过 2 分，不能替换阈值")
+    period = f"{months[0][0]}-{int(months[0][1]):02d}"
+    rows = db.execute(
+        """WITH sample AS (
+        SELECT CASE WHEN delivered_at IS NULL OR estimated_at IS NULL THEN '日期不全'
+            WHEN delivered_at::date>estimated_at::date THEN '晚到' ELSE '按时' END AS cohort,review_avg
+        FROM delivery WHERE state=%s AND ordered_at>=%s::date AND ordered_at<%s::date + interval '1 month')
+        SELECT cohort,count(*) AS orders,count(review_avg) AS rated,
+            count(*) FILTER (WHERE review_avg<=2) AS low,
+            round(100.0 * count(*) FILTER (WHERE review_avg<=2) / NULLIF(count(review_avg),0),2) AS low_pct
+        FROM sample GROUP BY cohort ORDER BY cohort""",
+        (states[0], period + "-01", period + "-01"),
+    ).fetchall()
+    if not rows:
+        raise ValueError("该州该月没有 Olist 样本，不能按零处理")
+    return dict(
+        scope="Olist 历史订单",
+        table="br.dwd_order",
+        order_month=period,
+        state=states[0],
+        cohorts=rows,
+        rule="晚到看签收日是否晚于承诺日。低分为订单平均评分不超过 2 分，各组分母仅计有评分订单，日期不全单列。描述相关性，不推断原因。",
+    )
+
+
 def grouped(db, role, q):
     if re.search(
         "淘宝|88VIP|首单|天猫|京东|拼多多|直播|抖音|资质|证照|佣金|毛利|实时|今天|昨天|本月|本周|今年|最新|利润|工资|人工成本|兼职|ROI",
@@ -329,4 +370,8 @@ def plan(db, tenant, req):
         and re.search(r"礼盒|包装|临期|二手|瑕疵|破损|赠品|套装|\d+\s*(?:GB|TB|ML|KG|L|G)", q, re.I)
     ):
         return dict(input_only=True)
+    if role == "fulfillment" and re.search("低分|差评|评分|评价", q):
+        if not re.search("Olist", q, re.I):
+            raise ValueError("评价对照仅适用于明确指定的 Olist 历史样本")
+        return dict(result=delivery_reviews(db, q))
     return dict(grouped=grouped(db, role, q))
