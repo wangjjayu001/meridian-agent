@@ -168,15 +168,15 @@ async def tools_invoke(body: dict):
     return {"ok": ok, "result": result, "duration_ms": int((time.time() - t0) * 1000)}
 
 
-# ------------------------------------------------------------------ 知识库 / 向量
-
-@app.post("/governance", dependencies=[Depends(auth)])
-async def governance(body: dict):
+@app.post("/session/panel", dependencies=[Depends(auth)])
+async def session_panel(body: dict):
     try:
-        return await facts.fetch(body.pop("space"), "work", body)
+        return await facts.panel(body)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
 
+
+# ------------------------------------------------------------------ 知识库 / 向量
 
 @app.post("/embed/index", dependencies=[Depends(auth)])
 async def embed_index(body: dict):

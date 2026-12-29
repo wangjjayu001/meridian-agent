@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   MessagesSquare, FolderOpen, Bot, Users, LayoutGrid, CalendarClock, Radio, FileText, Database, LineChart,
   Wrench, PlugZap, KeyRound, Sparkles, Webhook, SquareTerminal, Cloud, Settings, PanelLeft, BookOpen, Moon, Sun,
-  ChevronsUpDown, Check, Plus, LogOut, GitPullRequest, ScanSearch, Lock, ClipboardCheck, Tags,
+  ChevronsUpDown, Check, Plus, LogOut, ScanSearch, Lock, ClipboardCheck, Tags,
 } from 'lucide-vue-next'
 import { useAuth } from '@/stores/auth'
 import { BRAND_NAME, BRAND_SUBTITLE, REPOSITORY_URL } from '@/config/brand'
@@ -19,16 +19,6 @@ const auth = useAuth()
 const route = useRoute()
 const router = useRouter()
 
-const showWorkbench = ref(false)
-watch(() => [auth.spaceId, auth.ready], async (_, __, onCleanup) => {
-  let cancelled = false
-  onCleanup(() => { cancelled = true })
-  showWorkbench.value = false
-  if (!auth.ready || !auth.spaceId || auth.user?.isVisitor || !auth.can('agent:view')) return
-  const enabled = await http.get<boolean>('/governance/available', {}, { silent: true }).catch(() => false)
-  if (!cancelled) showWorkbench.value = enabled
-}, { immediate: true })
-
 const nav = [
   {
     group: 'Agents',
@@ -36,7 +26,6 @@ const nav = [
       { to: '/sessions', label: '会话', icon: MessagesSquare, perm: 'agent:view' },
       { to: '/workspace', label: '工作区', icon: FolderOpen, perm: 'sandbox:view' },
       { to: '/agents', label: '智能体', icon: Bot, perm: 'agent:view' },
-      { to: '/governance', label: '渠道治理', icon: GitPullRequest, perm: 'agent:view' },
       { to: '/teams', label: 'Agent小队', icon: Users, perm: 'team:view' },
       { to: '/taskboard', label: '任务看板', icon: LayoutGrid, perm: 'team:view' },
       { to: '/schedules', label: '定时任务', icon: CalendarClock, perm: 'schedule:view' },
@@ -167,7 +156,7 @@ watch(() => auth.spaceId, () => auth.loadSpaces())
         <div v-for="g in nav" :key="g.group" class="nav-group">
           <div class="nav-label">{{ g.group }}</div>
           <RouterLink
-            v-for="it in g.items.filter(i => i.to !== '/governance' || showWorkbench)"
+            v-for="it in g.items"
             :key="it.to"
             :to="it.to"
             class="nav-item"

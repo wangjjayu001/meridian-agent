@@ -26,6 +26,8 @@ async def exercise(folder, permitted):
         workspace_dir=str(root / "workspace"),
         memory_stores=[dict(id="price", name="test", dir=str(store), access="ro")],
     )
+    (root / "providers").mkdir()
+    (root / "providers/facts.json").write_text('{"space":"demo","agents":{"price":1}}')
     docs = [dict(store_id="price", doc_id=1, path="/example.md")]
     with (
         patch.object(config, "DATA_DIR", root),

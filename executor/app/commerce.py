@@ -7,15 +7,20 @@ from decimal import Decimal
 
 from .journal import compare_policies
 
-ROLES = {"channel", "product", "price", "cost", "store", "fulfillment"}
 AMOUNT = r"(\d+(?:\.\d{1,2})?)(?![\d.])"
 
 
-def role_for(payload):
-    name = payload.get("agent", {}).get("identifier", "")
-    if name.startswith("commerce-") and name[9:] in ROLES:
-        return name[9:]
-    return None
+class CommerceVerifier:
+    tool = "commerce_check"
+
+    def __init__(self, role):
+        self.role = role
+
+    def query(self, text):
+        return memory_query(text)
+
+    def analyze(self, text, snapshot):
+        return analyze(self.role, text, snapshot)
 
 
 def memory_query(text):

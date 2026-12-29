@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   MessagesSquare, Plus, RefreshCw, ArrowDownUp, Search, ChevronsUpDown, Check, AtSign, Copy, Share2, MessageSquare,
-  Package, Activity, Info, MoreHorizontal, Trash2, Square, Folder, Box, Send, CalendarClock, Globe, Bug, Webhook, Users, ChevronDown,
+  Package, Activity, PanelsTopLeft, Info, MoreHorizontal, Trash2, Square, Folder, Box, Send, CalendarClock, Globe, Bug, Webhook, Users, ChevronDown,
 } from 'lucide-vue-next'
 import { sessionApi, optionApi, SOURCE_LABEL, STATUS_LABEL, type SessionRow, type AgentOption, type ModelOption, type EnvOption } from '@/api/session'
 import { http } from '@/api/http'
@@ -17,6 +17,7 @@ import MessageList from '@/components/chat/MessageList.vue'
 import Composer from '@/components/chat/Composer.vue'
 import TraceView from '@/components/chat/TraceView.vue'
 import ArtifactsPanel from '@/components/chat/ArtifactsPanel.vue'
+import SessionPanel from '@/components/chat/SessionPanel.vue'
 import SessionInfo from '@/components/chat/SessionInfo.vue'
 import { useSessionStream } from '@/components/chat/useSessionStream'
 import { ago, copyText, debounce } from '@/utils/format'
@@ -136,7 +137,7 @@ async function startNew(text: string, fileIds: string[]) {
 }
 
 // ------------------------------------------------------------ 会话详情
-const tab = ref<'chat' | 'artifacts' | 'trace' | 'info'>('chat')
+const tab = ref<'chat' | 'panel' | 'artifacts' | 'trace' | 'info'>('chat')
 const { events, session, connected, reconnect } = useSessionStream(sessionId, sessionApi.stream)
 const running = computed(() => session.value?.status === 'running' || !!session.value?.running && session.value?.status === 'running')
 const curModel = ref('')
@@ -145,6 +146,9 @@ const focusArtifact = ref<string | null>(null)
 const refreshKey = ref(0)
 watch(() => session.value?.status, (s, old) => {
   if (old === 'running' && s !== 'running') { refreshKey.value++; loadList() }
+})
+watch(() => session.value?.panelEnabled, enabled => {
+  if (!enabled && tab.value === 'panel') tab.value = 'chat'
 })
 watch(sessionId, () => { tab.value = 'chat'; focusArtifact.value = null })
 
@@ -337,6 +341,7 @@ watch(sessionId, async (id) => {
           <div class="spacer" />
           <div class="segmented">
             <button :class="{ active: tab === 'chat' }" @click="tab = 'chat'"><MessageSquare /> 对话</button>
+            <button v-if="session?.panelEnabled" :class="{ active: tab === 'panel' }" @click="tab = 'panel'"><PanelsTopLeft /> 交互</button>
             <button :class="{ active: tab === 'artifacts' }" @click="tab = 'artifacts'"><Package /> 产物</button>
             <button :class="{ active: tab === 'trace' }" @click="tab = 'trace'"><Activity /> 轨迹</button>
             <button :class="{ active: tab === 'info' }" @click="tab = 'info'"><Info /> 信息</button>
@@ -357,6 +362,7 @@ watch(sessionId, async (id) => {
               <Composer v-model:model-ref="curModel" :models="models" :running="running" :session-id="sessionId" :min-rows="1" placeholder="继续对话…（Enter 发送，Shift+Enter 换行）" @send="sendInSession" @stop="stop" />
             </div>
           </div>
+          <SessionPanel v-if="tab === 'panel' && session?.panelEnabled" :key="sessionId" :session-id="sessionId" :refresh-key="refreshKey" />
           <ArtifactsPanel v-if="tab === 'artifacts'" :session-id="sessionId" :focus-id="focusArtifact" :refresh-key="refreshKey" />
           <div v-if="tab === 'trace'" class="scroll"><TraceView :events="events" /></div>
           <div v-if="tab === 'info'" class="scroll">

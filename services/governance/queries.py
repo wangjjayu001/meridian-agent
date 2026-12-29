@@ -44,9 +44,17 @@ def work(db, tenant, req):
         reason = validate(state, req.action, req.reason, req.detail)
         events.append(
             db.execute(
-                """INSERT INTO review(tenant,principal,ticket,seq,operation,reason)
-            VALUES(%s,%s,%s,%s,%s,%s) RETURNING seq,operation,reason,created""",
-                (tenant, req.principal, req.code, req.seq + 1, req.action, reason),
+                """INSERT INTO review(tenant,principal,ticket,seq,operation,reason,session_ref)
+            VALUES(%s,%s,%s,%s,%s,%s,%s) RETURNING seq,operation,reason,created""",
+                (
+                    tenant,
+                    req.principal,
+                    req.code,
+                    req.seq + 1,
+                    req.action,
+                    reason,
+                    getattr(req, "session", None),
+                ),
             ).fetchone()
         )
         state = diagnose(ticket, events, evidence)
@@ -177,6 +185,20 @@ def filters(q):
     return result
 
 
+def followup(groups):
+    within = {r["same_channel"]: r for r in groups if r["same_store"]}
+    if len(within) < 2:
+        return "补样本", "同店对照组不全，暂不归责"
+    same, other = [within[key]["same_reason_lines"] for key in (True, False)]
+    if same and other:
+        return "商品质检", "两组均有同因售后，建议复查商品批次和包装"
+    if same:
+        return "渠道排查", "仅同渠道出现同因历史记录，建议复查渠道承诺与履约"
+    if other:
+        return "跨渠道核查", "仅其他渠道出现同因记录，建议调取跨渠道证据"
+    return "观察", "两组均未发现同因记录，保留观察"
+
+
 def peer_groups(db, line, q):
     # Roll up claims before joining. Do not use subsequent outcomes, or count the anchor line itself.
     intervals = set(re.findall(r"(\d+)\s*天", q))
@@ -197,7 +219,10 @@ def peer_groups(db, line, q):
         count(*) FILTER(WHERE f.same_reason) AS same_reason_lines
     FROM peers p LEFT JOIN flags f USING(line_id) GROUP BY 1,2 ORDER BY 1 DESC,2 DESC"""
     groups = db.execute(sql, params).fetchall()
+    route, advice = followup(groups)
     return dict(
+        route=route,
+        advice=advice,
         days=days,
         cutoff=line["requested_at"],
         groups=groups,
@@ -208,6 +233,9 @@ def peer_groups(db, line, q):
 def claim(db, number, q):
     if re.search("淘宝|天猫|京东|88VIP|首单|Olist|实时|今天|银行到账|20[0-9]{2}[-年/]", q, re.I):
         raise ValueError("售后单仅支持人民币仿真单据全链路核对，不能证明银行到账或外部平台记录")
+    anchor = db.execute("SELECT records FROM claim_anchor WHERE claim_id=%s", (number,)).fetchone()
+    if not anchor or anchor["records"] != 1:
+        raise ValueError("售后单不存在或有多笔退款，需逐笔核对")
     row = db.execute(
         """SELECT c.*,l.sku_id,l.store_id,l.channel_name,l.tier,l.qty,l.sku_spec,l.unit_price,l.discount,
         l.captured,l.refunded,l.net,l.ordered_at FROM claim c JOIN order_line l USING(line_id)
@@ -228,7 +256,7 @@ def claim(db, number, q):
         claim=line,
         funding=funds,
         peers=peer_groups(db, line, q)
-        if re.search("同款|相似|归因|复发|同店|同渠道|同商|对照|同类|同[ ]*SKU", q, re.I)
+        if re.search("质检|同款|相似|归因|复发|同店|同渠道|同商|对照|同类|同[ ]*SKU", q, re.I)
         else None,
         checks=dict(
             gross_to_paid=line["qty"] * line["unit_price"] - line["discount"] == line["captured"],

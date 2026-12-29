@@ -41,6 +41,7 @@ public class SessionController {
     private final SessionHub hub;
     private final SpaceService spaceService;
     private final ModelService modelService;
+    private final SessionPanelService panels;
 
     @GetMapping
     @RequirePerm(Perm.AGENT_VIEW)
@@ -98,8 +99,16 @@ public class SessionController {
             r.put("agent", Map.of("id", a.getId(), "name", a.getName(), "identifier", a.getIdentifier(),
                     "avatar", Objects.toString(a.getAvatar(), ""), "version", a.getVersion()));
         }
+        r.put("panelEnabled", panels.enabled(s));
         r.put("running", runService.isRunning(id));
         return R.ok(r);
+    }
+
+    @PostMapping("/{id}/panel")
+    @RequirePerm(Perm.SESSION_USE)
+    public R<com.fasterxml.jackson.databind.JsonNode> interact(
+            @PathVariable String id, @jakarta.validation.Valid @RequestBody SessionPanelService.Request request) {
+        return R.ok(panels.interact(load(id), request));
     }
 
     @PutMapping("/{id}")
@@ -179,6 +188,7 @@ public class SessionController {
                 e.send(SseEmitter.event().name("event").data(com.cloudai.common.Json.write(ev)));
             }
             Map<String, Object> r = row(s);
+            r.put("panelEnabled", panels.enabled(s));
             r.put("running", runService.isRunning(s.getId()));
             e.send(SseEmitter.event().name("session").data(com.cloudai.common.Json.write(r)));
         } catch (Exception ex) {

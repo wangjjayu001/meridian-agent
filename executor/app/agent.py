@@ -16,7 +16,7 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 
-from . import commerce, config, facts, llm, recall
+from . import config, facts, llm, recall
 from .journal import Journal
 from .hooks import HookRunner
 from .http_tools import call_cloudlog, call_openapi
@@ -51,7 +51,7 @@ class Run:
         stores = payload.get("memory_stores") or []
         self.journal = Journal(payload) if payload.get("memory_enabled") and payload.get("user_id") else None
         self.state = {}
-        self.commerce_role = commerce.role_for(payload)
+        self.verifier = facts.verifier(payload)
         self.snapshot = None
         self.evidence = []
         readable = [s["dir"] for s in skills] + [s["dir"] for s in stores]
@@ -121,8 +121,8 @@ class Run:
                                                                  "content": {"type": "string"}},
                                 "required": ["store_id", "path", "content"]}, None, "memory")
 
-        if self.commerce_role:
-            self._register("commerce_check", "只读业务核验", {}, None, "commerce")
+        if self.verifier:
+            self._register(self.verifier.tool, "只读业务核验", {}, None, "verify")
         if self.journal:
             self._register("remember", "提交候选经验，待复核，不会直接写成业务规则。",
                            {"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]}, None, "remember")
@@ -174,10 +174,10 @@ class Run:
 
     # ------------------------------------------------------------------ 执行
 
-    async def _prepare_commerce(self, message, messages):
+    async def _prepare_verification(self, message, messages):
         """Record both calls in the native trace. The CLI never gets filesystem access."""
-        for name, args in (("memory_search", commerce.memory_query(message)),
-                           ("commerce_check", {"request": message})):
+        for name, args in (("memory_search", self.verifier.query(message)),
+                           (self.verifier.tool, {"request": message})):
             call = {"id": uuid.uuid4().hex, "name": name, "arguments": args}
             result, ok = await self._cancellable(self._call_tool(call))
             if not ok:
@@ -202,7 +202,7 @@ class Run:
         self.build_tools()
         messages: list[dict] = [{"role": "system", "content": self.system_prompt()}]
         # Prior answers can contain superseded amounts or revoked evidence.
-        for h in ([] if self.commerce_role else history or []):
+        for h in ([] if self.verifier else history or []):
             if h.get("content"):
                 messages.append({"role": h["role"], "content": h["content"]})
         messages.append({"role": "user", "content": message})
@@ -219,8 +219,8 @@ class Run:
 
         computed = None
         try:
-            if self.commerce_role:
-                computed = await self._prepare_commerce(message, messages)
+            if self.verifier:
+                computed = await self._prepare_verification(message, messages)
                 tool_defs = []
             for turn in range(max_turns):
                 if self.cancel.is_set():
@@ -371,7 +371,7 @@ class Run:
             return await self._skill(args)
         if kind == "memory":
             return await self._memory(name, args)
-        if kind == "commerce":
+        if kind == "verify" and self.verifier:
             stores = self.p["memory_stores"]
             if len(stores) != 1 or stores[0].get("access") != "ro":
                 return False, "业务核验仅允许单个只读知识库"
@@ -383,7 +383,7 @@ class Run:
                 return False, "未读取数据平台"
             if any(h["doc_id"] not in {d["doc_id"] for d in docs} for h in self.evidence):
                 return False, "授权范围发生变化，请重新查询"
-            result = commerce.analyze(self.commerce_role, args["request"], self.snapshot)
+            result = self.verifier.analyze(args["request"], self.snapshot)
             return True, json.dumps(result, ensure_ascii=False)
         if kind == "remember":
             ref = self.journal.note(args.get("note", ""))
@@ -421,10 +421,10 @@ class Run:
         documents = await recall.authorized(self.p, ids)
         if name == "memory_search":
             request = {k: args.get(k) for k in ("query", "top_k", "as_of", "known_at", "excluded")}
-            if self.commerce_role:
+            if self.verifier:
                 if not documents:
                     return False, "无权访问当前知识库"
-                self.snapshot = await facts.snapshot(self.p, self.commerce_role, request)
+                self.snapshot = await facts.snapshot(self.p, self.verifier.role, request)
                 request["digests"] = self.snapshot["allowed"]
                 documents = facts.candidates(documents, request["digests"])
             request.update(space_id=self.p["space_id"], store_ids=ids, documents=documents)
@@ -436,7 +436,7 @@ class Run:
                     [h["evidence"], h["revision"]] for h in hits[:8]]
                 self.journal.checkpoint(self.state["checkpoint"])
             lines = [f"召回 {len(hits)} 条。{result['trace']['mode']}。{result['trace']['reason']}"]
-            if self.commerce_role:
+            if self.verifier:
                 lines.append("仅使用数据平台指定的指标与规则。工单、时点和数值以本轮业务核验为准。")
             elif not hits:
                 lines.append("无足够证据，请说明缺口，不可推断。")

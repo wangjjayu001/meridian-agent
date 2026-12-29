@@ -8,6 +8,7 @@ export interface SessionRow {
   status: 'idle' | 'running' | 'completed' | 'failed' | 'stopped'
   agentId: string
   agentVersion?: number
+  panelEnabled?: boolean
   modelRef?: string
   runtimeKind?: string
   runtimeEnv?: string

@@ -6,7 +6,6 @@ from app.commerce import (
     capacity_conflict,
     memory_query,
     price,
-    role_for,
 )
 
 
@@ -84,7 +83,6 @@ class CommerceTest(unittest.TestCase):
         self.assertTrue(capacity_conflict("1L 对 800ML"))
         self.assertFalse(capacity_conflict("128GB 对 75G"))
         self.assertIn("只读", analyze("product", "请立即解绑", {})["status"])
-        self.assertIsNone(role_for(dict(agent=dict(identifier="commerce-admin"))))
 
     def test_exact_case_and_clock(self):
         self.assertEqual(analyze("channel", "Q-12", {"result": {"current": "复核"}})["current"], "复核")
