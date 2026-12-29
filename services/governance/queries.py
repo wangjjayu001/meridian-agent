@@ -292,7 +292,7 @@ def grouped(db, role, q):
     return dict(
         source="OntoDataWorks / PostgreSQL",
         range_br=periods if br else [],
-        range_cn=[] if br else [],
+        range_cn=[] if br else periods,
         sql_sha256=hashlib.sha256(sql.encode()).hexdigest(),
         filters=f,
         **{key: rows},

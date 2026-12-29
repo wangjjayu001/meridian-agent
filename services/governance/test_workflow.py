@@ -3,7 +3,7 @@
 import unittest
 from types import SimpleNamespace
 
-from queries import concepts, filters, plan
+from queries import concepts, filters, grouped, plan
 from workflow import compare, diagnose, select_ticket, validate
 
 
@@ -81,6 +81,14 @@ class WorkflowTest(unittest.TestCase):
         for q in ["SH-1 SH-2", "SH-1 DEMO-Q", "DEMO-Q 获知时间 1月"]:
             with self.assertRaises(ValueError):
                 plan(None, "demo", SimpleNamespace(role="channel", query=q, known_at=None))
+
+    def test_periods_do_not_cross_domains(self):
+        rows = [dict(period="2025-02"), dict(period="2026-01")]
+        db = SimpleNamespace(execute=lambda *args: SimpleNamespace(fetchall=lambda: rows))
+        for role, text, domain in (("cost", "优惠", "cn"), ("fulfillment", "Olist", "br")):
+            result = grouped(db, role, text)
+            self.assertEqual(result["range_" + domain], ["2025-02", "2026-01"])
+            self.assertFalse(result["range_br" if domain == "cn" else "range_cn"])
 
     def test_granularity(self):
         records = [
