@@ -1,12 +1,9 @@
-import tempfile
 import unittest
-from pathlib import Path
 
 from app.commerce import (
     aggregate,
     analyze,
     capacity_conflict,
-    evaluate_case,
     memory_query,
     price,
     role_for,
@@ -86,19 +83,11 @@ class CommerceTest(unittest.TestCase):
         self.assertFalse(capacity_conflict("1L 对 1000ML"))
         self.assertTrue(capacity_conflict("1L 对 800ML"))
         self.assertFalse(capacity_conflict("128GB 对 75G"))
-        with tempfile.TemporaryDirectory() as tmp:
-            self.assertIn("只读", analyze("product", "请立即解绑", Path(tmp), [])["status"])
+        self.assertIn("只读", analyze("product", "请立即解绑", {})["status"])
         self.assertIsNone(role_for(dict(agent=dict(identifier="commerce-admin"))))
 
     def test_exact_case_and_clock(self):
-        facts = {
-            "cases": [
-                dict(id="Q-12", events=[dict(ref="a", decision="复核"), dict(ref="b", decision="通过")])
-            ]
-        }
-        self.assertEqual(evaluate_case("Q-12", facts, ["a"])["current"], "复核")
-        self.assertNotIn("current", evaluate_case("Q-123", facts, ["a"]))
-        self.assertNotIn("current", evaluate_case("Q-12", facts, []))
+        self.assertEqual(analyze("channel", "Q-12", {"result": {"current": "复核"}})["current"], "复核")
         q = memory_query("Q-12 获知时间 2026-01-01T01:30:00Z 撤去 b")
         self.assertEqual(q["excluded"], ["b"])
         self.assertEqual(q["known_at"], "2026-01-01T01:30:00Z")

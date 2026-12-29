@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import re
 from decimal import Decimal
-from pathlib import Path
 
 from .journal import compare_policies
 
@@ -54,26 +52,12 @@ def capacity_conflict(text):
     return len(values) == 2 and values[0][0] == values[1][0] and values[0][1] != values[1][1]
 
 
-def evaluate_case(text, facts, refs):
-    if re.search(r"推广|试跑|误伤", text):
+def evaluate_case(text, facts):
+    if "controls" in facts:
         return {
             "scope": "固定脱敏对照集",
             **compare_policies(facts["controls"], decision, lambda x: decision(dict(x, confirmed=True))),
         }
-    ids = set(re.findall(r"[a-z0-9_-]+", text.lower()))
-    example = next((c for c in facts["cases"] if c["id"].lower() in ids), None)
-    if example:
-        known = [e for e in example["events"] if e["ref"] in refs]
-        if not known:
-            return {"status": "缺少可用工单证据"}
-        return {
-            "scope": "脱敏案例，回放时钟为模拟顺序",
-            "events": known,
-            "current": known[-1]["decision"],
-            "case": example["id"],
-        }
-    if re.search(r"(?:工单|case)\s*[A-Za-z0-9_-]*\d+", text, re.I):
-        return {"status": "缺少对应工单，请补充关联记录"}
     conflict = capacity_conflict(text)
     mismatch = bool(re.search("品牌不同|不同品牌|主体不一致|型号不同|品类不同", text))
     if not (conflict or mismatch or "已确认关联" in text):
@@ -195,13 +179,17 @@ def aggregate(role, text, db):
     }
 
 
-def analyze(role, text, folder: Path, refs):
-    """The caller binds folder to a server-authorized space and store."""
+def analyze(role, text, facts):
+    """One consistent database snapshot per turn. Never consult stale local exports."""
     if re.search("请.*(?:直接解绑|执行解绑|改价|上架|打款)|立即解绑", text):
         return {"status": "只读模式，不执行外部操作"}
-    if role == "channel" or (role == "price" and re.search(r"工单|DEMO-", text, re.I)):
-        cases = json.loads((folder / "cases.json").read_text("utf8"))
-        return evaluate_case(text, cases, refs)
+    if "result" in facts:
+        return facts["result"]
+    if "grouped" in facts:
+        db = facts["grouped"]
+        return {**aggregate(role, text, db), "filters": db["filters"]}
+    if role == "channel":
+        return evaluate_case(text, facts)
     if role == "price":
         return price(text)
     if role == "product" and capacity_conflict(text):
@@ -211,5 +199,4 @@ def analyze(role, text, folder: Path, refs):
             "status": "按图文证据复核，未接入原图时不可确认包装或成色",
             "basis": "只使用召回的 SOP 条件，说明还缺哪些证据",
         }
-    db = json.loads((folder / "commerce.json").read_text("utf8"), parse_float=Decimal)
-    return aggregate(role, text, db)
+    return {"status": "没有足够的可用业务记录"}

@@ -1,30 +1,39 @@
 # 记忆回放与电商治理
 
-## 先看一个例子
+## 渠道治理工作台
 
-问渠道治理 Agent “回放 DEMO-01，能否继续核价”。两张合成卡分别记录规格异常、运营复核。再问“DEMO-01 撤去 example-2，能否继续核价”。第二次查询只保留第一张卡，建议暂停核价。模拟撤证只改变当前检索，不删除文件。工作台「向量库查询」也可按业务发生时间、当时系统已知时间和证据编号做回放。
+在已授权的私有空间打开「渠道治理」。先核对商品主体与规格，价格问题确认关联后才展示同渠道 SKU、同请求环境的价格。缺少任一档权益时只能转人工。匹配问题核对完成即可结束。选择其他解绑原因时需填写依据。修改过程按账号和空间追加到复核日志，重开保留原日志。所有操作都只记录本轮判断，未对外派单或修改商品。
 
-## 初始化隔离环境
+在渠道治理 Agent 问“回放 DEMO-P1”，再问“DEMO-P1 撤去 example-2”，最后问“工作台本轮 DEMO-P1”。前两问按业务时点、系统获知时点和证据依赖重放，最后一问读取当前账号的操作记录。移除证据仅影响该次检索。
 
-1. 使用专门的测试空间。把空间 UUID 加入部署环境的 `CLOUDAI_PRIVATE_SPACE_IDS`，多个值用逗号分隔，重新创建 backend。确认正在运行的后端已读取该值，并用无敏感信息的测试记录检查访客不可见。该设置只阻止后续同步，既有镜像应单独检查。提供商、模型定义与凭据不再随新记录镜像。
-2. 在该空间配置一个对话模型并新建空白知识库。记录模型引用、空间 UUID 和库 UUID。在本地运行 `python scripts/governance/example.py ./scratch-example SPACE_UUID STORE_UUID`，目标目录必须不存在。示例全部为合成数据，包括模拟的 Olist 表结构。
-3. 通过平台上传生成的 `cards` 下两份 Markdown 文件，保留文件名、UTF-8 编码、内容和换行符。等待索引完成。核对服务器实际文件摘要与清单一致后，将生成的 `governance` 子树放到服务实际挂载的数据目录下，只安装本次新库对应的清单和快照。保持业务文件只对服务与管理用户可读。
-4. 使用 PowerShell 7。把短期平台登录令牌放入进程环境 `MERIDIAN_TOKEN`，将 `CLOUDAI_PRIVATE_SPACE_IDS` 设为与后端一致的列表。初始化脚本通过平台 API 写入六个真实 Agent。它能校验本地声明，服务器镜像配置仍需单独核验。
+## 配置数据源
 
-```powershell
-./scripts/governance/agents.ps1 -ApiBase https://example.org/api -SpaceId $space -StoreId $store -ModelRef $ref
+1. 将隔离空间 UUID 加入后端 `CLOUDAI_PRIVATE_SPACE_IDS`，重建后端。确认访客没有访问权限。检查旧镜像，设置只约束后续同步。
+2. 在 PostgreSQL 测试库中准备 `services/governance/schema.sql` 所需的 cn 和 br 数仓表。由管理员创建受限登录角色 meridian_facts 后执行脚本。只适用于指定测试库，其他数仓需先映射视图并替换脚本中的库名。运行账号可读取投影视图并追加 review 行。不得授予原交易表写权限。
+3. 通过平台新建只读知识库和六个独立智能体。标识以 `commerce-` 开头，后缀为 channel、product、price、cost、store、fulfillment。绑定相同的单个只读库并配置对话模型。模型只接收读取结果。定时同步知识时，保留 concept.ref 文件名和 UTF-8 正文，数据库 SHA-256 与授权文档必须一致。
+4. 在隔离测试库可用 `python scripts/governance/example.py ./scratch-example SPACE_UUID STORE_UUID` 生成本地合成样例。向测试库导入生成的 synthetic.sql，上传 cards 中的文件。该样例只验证工单与口径，交易分析需要另外准备交易数据。
+5. 在服务目录安装 requirements.txt，挂载私密配置到 `/run/facts.json`，运行 `uvicorn api:app --host 0.0.0.0 --port 8000`。使用隔离网络的服务名 meridian-facts，不向公网发布。每个环境使用独立随机令牌和租户。以下占位值必须替换。
+
+```json
+{"database":{"host":"DB_HOST","dbname":"ecommerce_bench_v1","user":"meridian_facts","password":"DB_SECRET"},"sites":[{"tenant":"TENANT","token":"SERVICE_TOKEN"}]}
 ```
 
-5. 在新会话中发送下面的问题。核对平台事件的顺序为 `memory_search`、`commerce_check`、模型回复。若模型不可用，界面会明确标记只读工具结果，此类运行不得算作模型通过。
+执行器单独挂载 `data/providers/facts.json`，不提供数据库密码。跨机时设置 remote 为 true，通过受控隧道连接 `data/providers/facts.sock`。数据库或通道中断时停止核验，不从历史会话或导出文件补数。
 
-| 标识后缀 | 问法 | 合成样例期望 |
-|---|---|---|
-| channel | DEMO-01 规则推广试跑，有没有误伤 | A 退化，B 修正，禁止自动推广 |
-| product | SKU 1 销量 | 2 件 |
-| price | 销售价 100 元，立减 5 元 | 单券试算 95 元 |
-| cost | 全期优惠合计 | 10 元，其中平台 7 元、商家 3 元 |
-| store | 店铺 1 净额 | 87 元 |
-| fulfillment | 成功退款多少，是否代表银行到账 | 3 元，缺少银行证据 |
+```json
+{"remote":false,"space":"SPACE_UUID","store":"STORE_UUID","token":"SERVICE_TOKEN","agents":{"channel":"ID1","product":"ID2","price":"ID3","cost":"ID4","store":"ID5","fulfillment":"ID6"}}
+```
+
+## 按问题选择粒度
+
+| 问法 | 证据与范围 |
+|---|---|
+| 单个指标口径、同组对比 | 按角色选取指标叶节点或同组父节点，按摘要校验后做混合检索 |
+| 工单历史、工作台本轮 | 分开查询 precedent 和 review，禁止拼接其他工单 |
+| SH-编号售后复核 | 查申请、成功退款状态、原订单行，优惠先按行及出资方汇总 |
+| 同款复发对照 | 回看申请前 30、60 或 90 天，排除本行，按同店与同渠道分组，售后按行去重 |
+| 店铺、SKU、优惠成本 | 可限定渠道、等级、编号，按下单月或全期统计 |
+| 履约与售后 | 退款按成功月，跨境履约按下单月，晚到率分母要求两日期齐全 |
 
 六个标识以 `commerce-` 开头，使用单一只读库。平台限定工具链，模型只负责依据证据表述结果。只支持已实现的少量文本模式、单个自然月或全期。模型可以产生错误，业务使用前需核对工具输出。没有接入实时店铺、会员权益、银行、调价或解绑操作。
 
@@ -35,7 +44,7 @@
 - Java 后端生成可见文档清单。执行器每次调用会重新获取授权范围，检查库绑定、路径和清单摘要。用户隔离库仅创建者可访问。带时间参数的检索跳过未登记时间清单的库。
 - 清单路径为 `governance/<space>/<store>.json`。每条事件的 id 对应 Markdown 文件名去掉扩展名。工单事件须按依赖拓扑排列，使用带时区时间。业务有效区间为 [valid_from, valid_to)，系统已知区间为 [recorded_at, replaced_at)。证据缺失、撤回、内容变化或临时移除均使依赖失效。修改知识后，审核新版本并重新生成清单。
 - 精确工单优先，中文二元词 BM25 与 BGE 向量按倒数排名融合，常数 60，权重分别为 1 和 2。得分仅用于排序。向量异常时界面标明关键词降级。验证库另有个人信息、实时数字与会员权益的拒答规则。范围限制为单文件 5 MiB、合计 32,000,000 字节。大库需拆分并单独压测。
-- `governance/<space>/<store>/commerce.json` 为离线月汇总，`cases.json` 保存引用事件的脱敏决策及独立标注的规则对照样例。用替换快照的方式刷新。规则比较只给出逐单变化，不写入生产规则。
+- 规则变更在 trial 对照集上逐单回放，保留改对、改错与待审结果，禁止自动发布。
 
 ## 模型与验收
 
@@ -45,6 +54,7 @@
 
 ```sh
 python -m unittest discover -s tests -v
+python -m unittest discover -s ../services/governance -v
 ```
 
 部署后另测跨用户与跨空间访问、无依据问题、撤证传播、历史改判、访客镜像、前端渲染和模型断线。分别统计证据召回、工具准确率和回答准确率。将首次失败及每次重试独立留档，人工审核单列。生产回退时保留私有空间隔离，先停写入，避免旧镜像服务同步私有数据。

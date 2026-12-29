@@ -117,6 +117,8 @@ def catalog(request):
         except (OSError, UnicodeError):
             continue
         ref = path.stem if path.suffix.lower() == ".md" else f"{sid}:{d['doc_id']}"
+        if "digests" in request and request["digests"].get(ref) != sha:
+            continue
         if ref in omitted:
             continue
         docs[sid, d["doc_id"]] = dict(d, evidence=ref, revision=sha[:12], sha=sha, content=content)

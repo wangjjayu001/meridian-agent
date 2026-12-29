@@ -16,13 +16,12 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.stream.Stream;
 
 /**
  * 记忆库文档：文件存放在 data/memory/<space>/<store>/ 下，memory_doc 记录元数据与索引状态。
@@ -188,23 +187,33 @@ public class MemoryService {
         for (MemoryDoc d : docMapper.selectList(new LambdaQueryWrapper<MemoryDoc>().eq(MemoryDoc::getStoreId, s.getId()))) known.put(d.getPath(), d);
         Set<String> seen = new HashSet<>();
         if (Files.isDirectory(root)) {
-            try (Stream<Path> w = Files.walk(root)) {
-                for (Path f : w.filter(Files::isRegularFile).toList()) {
-                    String rel = "/" + root.relativize(f).toString().replace('\\', '/');
-                    if (rel.startsWith("/_index/")) continue;
-                    seen.add(rel);
-                    MemoryDoc d = known.get(rel);
-                    if (d == null) {
-                        boolean text = TEXT_EXT.contains(ext(rel));
-                        upsert(s, rel, f, "agent", text);
-                    } else {
-                        long size = Files.size(f);
-                        if (size != (d.getSize() == null ? -1 : d.getSize()) && TEXT_EXT.contains(ext(rel))) upsert(s, rel, f, "agent", true);
+            try {
+                Files.walkFileTree(root, new SimpleFileVisitor<>() {
+                    @Override
+                    public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                        return dir.equals(root.resolve("_index"))
+                                ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
                     }
-                }
+
+                    @Override
+                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                        if (!attrs.isRegularFile()) return FileVisitResult.CONTINUE;
+                        String rel = "/" + root.relativize(file).toString().replace('\\', '/');
+                        seen.add(rel);
+                        MemoryDoc doc = known.get(rel);
+                        boolean text = TEXT_EXT.contains(ext(rel));
+                        if (doc == null || (text && !Objects.equals(doc.getSize(), attrs.size()))) {
+                            upsert(s, rel, file, "agent", text);
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+                });
             } catch (IOException e) {
                 log.warn("sync memory dir failed: {}", e.getMessage());
+                return; // A partial traversal cannot prove that unvisited files were removed.
             }
+        } else {
+            return;
         }
         for (var e : known.entrySet()) if (!seen.contains(e.getKey())) docMapper.deleteById(e.getValue().getId());
     }

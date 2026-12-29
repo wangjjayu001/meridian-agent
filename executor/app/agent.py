@@ -16,7 +16,7 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 
-from . import commerce, config, llm, recall
+from . import commerce, config, facts, llm, recall
 from .journal import Journal
 from .hooks import HookRunner
 from .http_tools import call_cloudlog, call_openapi
@@ -52,6 +52,7 @@ class Run:
         self.journal = Journal(payload) if payload.get("memory_enabled") and payload.get("user_id") else None
         self.state = {}
         self.commerce_role = commerce.role_for(payload)
+        self.snapshot = None
         self.evidence = []
         readable = [s["dir"] for s in skills] + [s["dir"] for s in stores]
         writable = [s["dir"] for s in stores if s.get("access", "rw") == "rw"]
@@ -200,7 +201,8 @@ class Run:
             self.journal.checkpoint(state)
         self.build_tools()
         messages: list[dict] = [{"role": "system", "content": self.system_prompt()}]
-        for h in history or []:
+        # Prior answers can contain superseded amounts or revoked evidence.
+        for h in ([] if self.commerce_role else history or []):
             if h.get("content"):
                 messages.append({"role": h["role"], "content": h["content"]})
         messages.append({"role": "user", "content": message})
@@ -377,10 +379,11 @@ class Run:
             docs = await recall.authorized(self.p, [sid])
             if not docs:
                 return False, "知识库已停用或无权读取"
-            refs = {h["evidence"] for h in self.evidence if h["store_id"] == sid
-                    and any(d["doc_id"] == h["doc_id"] for d in docs)}
-            folder = config.DATA_DIR / "governance" / self.p["space_id"] / sid
-            result = await asyncio.to_thread(commerce.analyze, self.commerce_role, args["request"], folder, refs)
+            if self.snapshot is None:
+                return False, "未读取数据平台"
+            if any(h["doc_id"] not in {d["doc_id"] for d in docs} for h in self.evidence):
+                return False, "授权范围发生变化，请重新查询"
+            result = commerce.analyze(self.commerce_role, args["request"], self.snapshot)
             return True, json.dumps(result, ensure_ascii=False)
         if kind == "remember":
             ref = self.journal.note(args.get("note", ""))
@@ -418,6 +421,12 @@ class Run:
         documents = await recall.authorized(self.p, ids)
         if name == "memory_search":
             request = {k: args.get(k) for k in ("query", "top_k", "as_of", "known_at", "excluded")}
+            if self.commerce_role:
+                if not documents:
+                    return False, "无权访问当前知识库"
+                self.snapshot = await facts.snapshot(self.p, self.commerce_role, request)
+                request["digests"] = self.snapshot["allowed"]
+                documents = facts.candidates(documents, request["digests"])
             request.update(space_id=self.p["space_id"], store_ids=ids, documents=documents)
             result = await asyncio.to_thread(recall.retrieve, request)
             hits = result["results"]
@@ -427,7 +436,9 @@ class Run:
                     [h["evidence"], h["revision"]] for h in hits[:8]]
                 self.journal.checkpoint(self.state["checkpoint"])
             lines = [f"召回 {len(hits)} 条。{result['trace']['mode']}。{result['trace']['reason']}"]
-            if not hits:
+            if self.commerce_role:
+                lines.append("仅使用数据平台指定的指标与规则。工单、时点和数值以本轮业务核验为准。")
+            elif not hits:
                 lines.append("无足够证据，请说明缺口，不可推断。")
             for h in hits:
                 lines.append(f"\n[{h['evidence']}@{h['revision']}] {h['reason']} {h['path']}\n{h['text']}")

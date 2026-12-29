@@ -25,6 +25,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'files', component: () => import('@/views/file/FileCenterView.vue'), meta: { title: '文件中心', perm: 'file:view' } },
       { path: 'memory', component: () => import('@/views/memory/MemoryListView.vue'), meta: { title: '记忆库', perm: 'memory:view' } },
       { path: 'memory/:id', component: () => import('@/views/memory/MemoryDetailView.vue'), meta: { title: '记忆库', perm: 'memory:view' } },
+      { path: 'governance', component: () => import('@/views/ChannelGovernance.vue'), meta: { title: '渠道治理', perm: 'agent:view' } },
       { path: 'vector-search', component: () => import('@/views/memory/VectorSearchView.vue'), meta: { title: '向量库查询', perm: 'memory:view' } },
       { path: 'usage', component: () => import('@/views/usage/UsageView.vue'), meta: { title: '用量', perm: 'usage:view' } },
       // 评测

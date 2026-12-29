@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 
-from app import config, llm, recall
+from app import config, facts, llm, recall
 from app.agent import Run
 
 
@@ -29,6 +29,7 @@ async def exercise(folder, permitted):
     docs = [dict(store_id="price", doc_id=1, path="/example.md")]
     with (
         patch.object(config, "DATA_DIR", root),
+        patch.object(facts, "snapshot", return_value={"allowed": {}, "input_only": True}),
         patch.object(recall.knowledge, "dense_search", side_effect=TimeoutError()),
         patch.object(llm, "chat", side_effect=llm.LLMError("offline")) as model,
     ):

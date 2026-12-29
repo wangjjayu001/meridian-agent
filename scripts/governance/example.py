@@ -2,71 +2,39 @@
 
 import argparse
 import hashlib
-import json
 from pathlib import Path
 from uuid import UUID
-
-
-def write(path, value):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("x", encoding="utf8", newline="\n") as out:
-        json.dump(value, out, ensure_ascii=False, indent=2)
 
 
 def generate(destination, space, store):
     destination.mkdir(parents=True, exist_ok=False)
     docs = destination / "cards"
     docs.mkdir()
-    events, decisions = [], []
-    for index, text in enumerate(["容量不一致，暂停核价。", "本单运营确认关联正确，可进入核价。"], 1):
-        key = f"example-{index}"
-        content = f"DEMO-01 合成示例。{text}\n".encode()
-        (docs / f"{key}.md").write_bytes(content)
-        events.append(
-            dict(
-                id=key,
-                sha256=hashlib.sha256(content).hexdigest(),
-                case="DEMO-01",
-                valid_from=f"2025-01-0{index}T00:00:00Z",
-                recorded_at=f"2025-01-0{index}T06:00:00Z",
-                requires=[events[-1]["id"]] if events else [],
-            )
-        )
-        decisions.append(dict(ref=key, decision=text))
-
-    folder = destination / "governance" / str(space) / str(store)
-    write(folder.with_suffix(".json"), dict(version=1, validation=True, events=events))
-    controls = [
-        dict(id="A", input=dict(price_issue=True, conflict=True), expected="属性复核"),
-        dict(id="B", input=dict(price_issue=True, conflict=True), expected="进入核价"),
-    ]
-    write(folder / "cases.json", dict(cases=[dict(id="DEMO-01", events=decisions)], controls=controls))
-    period = "2025-01"
-    data = dict(
-        source="SYNTHETIC ONLY / generated example, including mock Olist schema",
-        range_cn=["2025-01-01", "2025-01-31"],
-        range_br=["2025-01-01", "2025-01-31"],
-        lines=[
-            dict(
-                period=period,
-                sku_id=1,
-                store_id=1,
-                units=2,
-                paid="90.00",
-                refunds="3.00",
-                net="87.00",
-                discount="10.00",
-            )
-        ],
-        cost=[
-            dict(period=period, funder="platform", discount="7.00"),
-            dict(period=period, funder="seller", discount="3.00"),
-        ],
-        delivery=[dict(period=period, orders=4, comparable=3, late=1, undelivered=1)],
-        refund=[dict(period=period, events=1, amount="3.00")],
+    content = "核价前必须确认关联。不同权益分别核算，不得跨环境补价。\n"
+    digest = hashlib.sha256(content.encode()).hexdigest()
+    (docs / "basis-tier.md").write_bytes(content.encode())
+    # Only the synthetic dataset below is interpolated. No external input becomes SQL.
+    sql = f"""
+BEGIN;
+SET LOCAL search_path=meridian_gov,pg_catalog;
+INSERT INTO concept VALUES ('basis-tier','basis-tier','分权益核验','rule',
+    ARRAY['channel','price'],'{digest}','{content}','test','synthetic');
+INSERT INTO ticket VALUES ('DEMO-P1','price','示例价格反馈','示例渠道','A','INT-A','EXT-B',
+    '合成案例','[["规格","包装","单件","套装"]]','synthetic','{{"product":"示例商品"}}');
+INSERT INTO precedent VALUES
+    ('DEMO-P1',1,'example-1','2025-01-01 00:00Z','2025-01-01 01:00Z','包装冲突，等待人工复核'),
+    ('DEMO-P1',2,'example-2','2025-01-02 00:00Z','2025-01-02 01:00Z','本单已确认关联，可核价');
+INSERT INTO quote
+    SELECT 'DEMO-P1','EXT-B','A','updated',tier,
+        jsonb_build_object('销售价','20.00','优惠',amount),
+        '2025-01-02 00:00Z'::timestamptz,'2025-01-02 01:00Z'::timestamptz
+    FROM (VALUES ('普通','2.00'),('88VIP','3.00'),('首单','5.00')) tiers(tier,amount);
+COMMIT;
+"""
+    (destination / "synthetic.sql").write_text(sql, encoding="utf8")
+    print(
+        f"Upload cards to store {store} in space {space}. Apply synthetic.sql only in an empty test schema."
     )
-    data["sql_sha256"] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
-    write(folder / "commerce.json", data)
 
 
 if __name__ == "__main__":

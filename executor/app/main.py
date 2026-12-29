@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from . import config, convert, feishu, knowledge, llm
+from . import config, convert, facts, feishu, knowledge, llm
 from .agent import Run
 from .http_tools import call_cloudlog, call_openapi
 from .mcp import MCPClient, discover
@@ -169,6 +169,14 @@ async def tools_invoke(body: dict):
 
 
 # ------------------------------------------------------------------ 知识库 / 向量
+
+@app.post("/governance", dependencies=[Depends(auth)])
+async def governance(body: dict):
+    try:
+        return await facts.fetch(body.pop("space"), "work", body)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
 
 @app.post("/embed/index", dependencies=[Depends(auth)])
 async def embed_index(body: dict):
